@@ -26,7 +26,7 @@ public:
 	FString NpcName = TEXT("MAX");
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI Kingdom|NPC")
-	FString Role = TEXT("Royal AI Architect (Labrador)");
+	FString NpcRole = TEXT("Royal AI Architect (Labrador)");
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI Kingdom|NPC")
 	FString Mood = TEXT("Eager");

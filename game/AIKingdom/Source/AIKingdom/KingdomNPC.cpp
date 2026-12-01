@@ -28,7 +28,7 @@ void AKingdomNPC::SyncNpcToBackend()
 	{
 		if (UKingdomBridgeSubsystem* Bridge = GI->GetSubsystem<UKingdomBridgeSubsystem>())
 		{
-			Bridge->UpsertNpc(NpcName, Role, Mood, LocationName);
+			Bridge->UpsertNpc(NpcName, NpcRole, Mood, LocationName);
 		}
 	}
 }

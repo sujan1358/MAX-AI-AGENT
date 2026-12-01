@@ -45,6 +45,8 @@ $CommonExcludes = @(".git", ".venv", "node_modules", "target", "__pycache__", ".
 
 # Core AI Kingdom files
 Copy-Item (Join-Path $Root ".env.example") (Join-Path $WorkDir ".env.example") -Force
+Copy-Item (Join-Path $Root ".gitignore") (Join-Path $WorkDir ".gitignore") -Force
+Copy-Item (Join-Path $Root "README.md") (Join-Path $WorkDir "README.md") -Force
 Copy-Tree (Join-Path $Root "backend") (Join-Path $WorkDir "backend") $CommonExcludes @("*.pyc")
 Copy-Tree (Join-Path $Root "docs") (Join-Path $WorkDir "docs") $CommonExcludes
 Copy-Tree (Join-Path $Root "scripts") (Join-Path $WorkDir "scripts") $CommonExcludes
@@ -79,6 +81,7 @@ if (Test-Path (Join-Path $OjSrc "rust\Cargo.lock")) {
 Copy-Tree (Join-Path $OjSrc "rust\crates") (Join-Path $OjDst "rust\crates") $CommonExcludes
 
 git -C $WorkDir add -A
+git -C $WorkDir add -f JARVIS/openjarvis
 $tracked = git -C $WorkDir ls-files
 foreach ($line in $tracked) {
     if ($line -match '(^|/)\.env($|\.)' -and $line -notmatch '\.env\.example$') {
