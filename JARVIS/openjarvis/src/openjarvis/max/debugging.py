@@ -42,6 +42,7 @@ class DebuggingEngine:
         error_text: str,
         *,
         task_id: int | None = None,
+        context_summary: str = "",
         use_llm: bool = True,
     ) -> dict[str, Any]:
         """Diagnose an error using stored PostgreSQL solutions first, then LLM analysis."""
@@ -71,7 +72,9 @@ class DebuggingEngine:
                     "Diagnose this AI Kingdom error and suggest a minimal fix.\n"
                     f"Error:\n{safe_error[:2000]}\n\n"
                     'JSON schema: {"root_cause": str, "solution": str}'
-                )
+                ),
+                context_summary=context_summary[:2000],
+                task_id=task_id,
             )
             if data:
                 root_cause = str(data.get("root_cause", ""))
@@ -104,7 +107,12 @@ class DebuggingEngine:
         use_llm: bool = True,
     ) -> dict[str, Any]:
         """Diagnose a failure and produce a structured patch/write repair action if possible."""
-        diag = self.diagnose(error_text, task_id=task_id, use_llm=use_llm)
+        diag = self.diagnose(
+            error_text,
+            task_id=task_id,
+            context_summary=context_snippet,
+            use_llm=use_llm,
+        )
         repair: dict[str, Any] = {
             "signature": diag["signature"],
             "root_cause": diag.get("root_cause", ""),
@@ -120,6 +128,8 @@ class DebuggingEngine:
                 f"Self-heal failed step '{step_title}'.\n"
                 f"Diagnosis: {repair['root_cause']} | Solution hint: {repair['solution']}\n"
                 f"Failure details:\n{safe_err}\n\n"
+                "Rules: For action='patch', 'target' MUST be one or more complete, verbatim lines copied from the file context so replacing 'target' with 'replacement' yields valid syntax. "
+                "Prefer action='patch' for small fixes or action='write' with complete valid file contents in 'content'.\n"
                 'JSON schema: {"action": "patch|write|noop", "path": "relative/path", "target": str, "replacement": str, "content": str, "note": str}'
             ),
             context_summary=context_snippet[:2000],

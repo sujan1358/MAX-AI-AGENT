@@ -82,7 +82,7 @@ class TestingEngine:
                 stderr="",
             )
 
-        cmd = [sys.executable, "-m", "pytest", str(check.resolved), "-q", "--tb=short"]
+        cmd = [sys.executable, "-m", "pytest", str(check.resolved), "-q", "--tb=short", "-W", "ignore::pytest.PytestDeprecationWarning"]
         proc = subprocess.run(
             cmd,
             cwd=str(self.root),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from typing import Any, List, Optional
 
@@ -569,10 +570,21 @@ class MaxAgent(ToolUsingAgent):
         last_diag: dict[str, Any] = {}
         current_err = error_text
         for attempt in range(1, max(1, self.max_config.max_heal_attempts) + 1):
+            ctx_parts: list[str] = []
+            for cand in re.findall(r"[A-Za-z0-9_./\\-]+\.(?:py|cpp|h|ini|md)", f"{current_err} {task.get('title', '')}"):
+                norm = cand.replace("\\", "/").lstrip("./")
+                try:
+                    snippet = self.coding.read_file(norm, start_line=1, end_line=80)
+                    ctx_parts.append(f"=== {norm} ===\n{snippet}")
+                    if len("\n".join(ctx_parts)) >= 1800:
+                        break
+                except Exception:
+                    continue
             repair = self.debugging.propose_repair_action(
                 task_id=task_id,
                 step_title=f"{step['title']} (heal attempt {attempt})",
                 error_text=current_err,
+                context_snippet="\n\n".join(ctx_parts),
                 use_llm=use_llm,
             )
             last_diag = repair
