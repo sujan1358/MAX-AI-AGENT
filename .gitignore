@@ -1,0 +1,19 @@
+# Secrets
+.env
+.env.*
+*.env
+!.env.example
+*.pem
+*.key
+*.secret
+credentials.*
+
+# Python / Node / Rust / Caches
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+node_modules/
+target/
+*.log

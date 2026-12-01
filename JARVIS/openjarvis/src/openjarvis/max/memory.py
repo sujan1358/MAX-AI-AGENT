@@ -1,0 +1,241 @@
+"""7. Memory Engine — PostgreSQL long-term memory for MAX."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from openjarvis.max.db import MaxDatabase
+from openjarvis.max.security import SecurityEngine
+
+
+class MemoryEngine:
+    """Persists and recalls MAX's facts, decisions, architecture, and dev history."""
+
+    def __init__(self, db: MaxDatabase, security: SecurityEngine) -> None:
+        self.db = db
+        self.security = security
+
+    def remember_fact(
+        self,
+        category: str,
+        subject: str,
+        content: str,
+        *,
+        trust_tier: str = "trusted",
+        source_task_id: int | None = None,
+        mirror_public: bool = False,
+    ) -> int:
+        """Store a durable memory fact in PostgreSQL (deduplicated)."""
+        safe_content = self.security.sanitize_text(content)
+        with self.db.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    INSERT INTO {self.db.schema}.memory_facts
+                        (category, subject, content, trust_tier, source_task_id)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (category, subject, content)
+                    DO UPDATE SET trust_tier = EXCLUDED.trust_tier
+                    RETURNING id
+                    """,
+                    (category, subject, safe_content, trust_tier, source_task_id),
+                )
+                fact_id = int(cur.fetchone()["id"])
+                if mirror_public:
+                    self._mirror_public_memory(
+                        cur, f"[{category}] {subject}: {safe_content}"
+                    )
+        return fact_id
+
+    def _mirror_public_memory(self, cur: Any, content: str) -> None:
+        cur.execute("SELECT to_regclass('public.memories') AS tbl")
+        tbl = cur.fetchone()
+        if not tbl or not tbl.get("tbl"):
+            return
+        agent_id = self.db._ensure_public_agent(cur)
+        if agent_id is not None:
+            cur.execute(
+                "INSERT INTO public.memories (agent_id, content) VALUES (%s, %s)",
+                (agent_id, content),
+            )
+
+    def log_conversation(self, speaker: str, message: str) -> None:
+        """Persist a King <-> MAX conversation turn into public.conversations if present."""
+        normalized = "King" if speaker.lower() in {"king", "user"} else "Agent"
+        safe_msg = self.security.sanitize_text(message)
+        with self.db.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT to_regclass('public.conversations') AS tbl")
+                tbl = cur.fetchone()
+                if not tbl or not tbl.get("tbl"):
+                    return
+                agent_id = self.db._ensure_public_agent(cur)
+                if agent_id is not None:
+                    cur.execute(
+                        """
+                        INSERT INTO public.conversations (agent_id, speaker, message)
+                        VALUES (%s, %s, %s)
+                        """,
+                        (agent_id, normalized, safe_msg),
+                    )
+
+    def save_architecture_snapshot(
+        self,
+        summary: str,
+        components: dict[str, Any],
+        *,
+        git_commit: str = "",
+    ) -> int:
+        """Save an architectural snapshot of AI Kingdom."""
+        with self.db.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    INSERT INTO {self.db.schema}.architecture_snapshots
+                        (summary, components_json, git_commit)
+                    VALUES (%s, %s::jsonb, %s)
+                    RETURNING id
+                    """,
+                    (
+                        self.security.sanitize_text(summary),
+                        json.dumps(components),
+                        git_commit,
+                    ),
+                )
+                return int(cur.fetchone()["id"])
+
+    def record_decision(
+        self,
+        title: str,
+        decision: str,
+        *,
+        context: str = "",
+        consequences: str = "",
+        approved_by_king: bool = False,
+    ) -> int:
+        """Record a technical decision in PostgreSQL."""
+        with self.db.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    INSERT INTO {self.db.schema}.technical_decisions
+                        (title, context, decision, consequences, approved_by_king)
+                    VALUES (%s, %s, %s, %s, %s)
+                    RETURNING id
+                    """,
+                    (title, context, decision, consequences, approved_by_king),
+                )
+                return int(cur.fetchone()["id"])
+
+    def record_error_solution(
+        self,
+        error_signature: str,
+        error_message: str,
+        *,
+        file_path: str = "",
+        root_cause: str = "",
+        solution: str = "",
+        verified: bool = False,
+    ) -> int:
+        """Upsert an error signature and its solution in PostgreSQL."""
+        safe_msg = self.security.sanitize_text(error_message)
+        safe_sol = self.security.sanitize_text(solution)
+        with self.db.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    INSERT INTO {self.db.schema}.errors_and_solutions
+                        (error_signature, error_message, file_path, root_cause, solution, verified)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (error_signature)
+                    DO UPDATE SET
+                        times_seen = {self.db.schema}.errors_and_solutions.times_seen + 1,
+                        error_message = EXCLUDED.error_message,
+                        root_cause = COALESCE(NULLIF(EXCLUDED.root_cause, ''), {self.db.schema}.errors_and_solutions.root_cause),
+                        solution = COALESCE(NULLIF(EXCLUDED.solution, ''), {self.db.schema}.errors_and_solutions.solution),
+                        verified = {self.db.schema}.errors_and_solutions.verified OR EXCLUDED.verified,
+                        updated_at = NOW()
+                    RETURNING id
+                    """,
+                    (
+                        error_signature,
+                        safe_msg,
+                        file_path,
+                        root_cause,
+                        safe_sol,
+                        verified,
+                    ),
+                )
+                return int(cur.fetchone()["id"])
+
+    def find_known_solution(self, error_signature: str) -> dict[str, Any] | None:
+        """Look up a previously recorded solution by error signature."""
+        with self.db.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT * FROM {self.db.schema}.errors_and_solutions
+                    WHERE error_signature = %s AND solution <> ''
+                    LIMIT 1
+                    """,
+                    (error_signature,),
+                )
+                row = cur.fetchone()
+                return dict(row) if row else None
+
+    def recall_context(self, query: str = "", *, limit: int = 8) -> dict[str, Any]:
+        """Assemble concise memory context (facts, decisions, latest architecture, recent errors)."""
+        pattern = f"%{query.strip()}%" if query.strip() else "%"
+        with self.db.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT category, subject, content, created_at
+                    FROM {self.db.schema}.memory_facts
+                    WHERE trust_tier <> 'untrusted'
+                      AND (subject ILIKE %s OR content ILIKE %s OR category ILIKE %s)
+                    ORDER BY created_at DESC
+                    LIMIT %s
+                    """,
+                    (pattern, pattern, pattern, limit),
+                )
+                facts = [dict(r) for r in cur.fetchall()]
+
+                cur.execute(
+                    f"""
+                    SELECT title, decision, approved_by_king, created_at
+                    FROM {self.db.schema}.technical_decisions
+                    ORDER BY created_at DESC
+                    LIMIT 5
+                    """
+                )
+                decisions = [dict(r) for r in cur.fetchall()]
+
+                cur.execute(
+                    f"""
+                    SELECT summary, components_json, git_commit, created_at
+                    FROM {self.db.schema}.architecture_snapshots
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                    """
+                )
+                arch = cur.fetchone()
+
+                cur.execute(
+                    f"""
+                    SELECT error_signature, root_cause, solution, verified
+                    FROM {self.db.schema}.errors_and_solutions
+                    WHERE solution <> ''
+                    ORDER BY updated_at DESC
+                    LIMIT 5
+                    """
+                )
+                solutions = [dict(r) for r in cur.fetchall()]
+
+        return {
+            "facts": facts,
+            "decisions": decisions,
+            "architecture": dict(arch) if arch else None,
+            "error_solutions": solutions,
+        }
