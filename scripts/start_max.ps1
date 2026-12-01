@@ -41,7 +41,12 @@ if (-not $maxUp) {
     Start-Process -FilePath (Join-Path $VenvScripts "jarvis.exe") `
         -ArgumentList "gui $guiFlag".Trim() `
         -WindowStyle Hidden
-    Start-Sleep -Seconds 5
+    for ($i = 0; $i -lt 20; $i++) {
+        Start-Sleep -Seconds 1
+        if (Test-NetConnection -ComputerName 127.0.0.1 -Port 8000 -InformationLevel Quiet -WarningAction SilentlyContinue) {
+            break
+        }
+    }
 }
 
 Write-Host ""

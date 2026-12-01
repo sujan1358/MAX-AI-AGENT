@@ -108,7 +108,7 @@ def generate_ai_npc_reply(
     player_message: str,
     *,
     max_api_url: str = "http://127.0.0.1:8000/v1/max/ask",
-    timeout_seconds: float = 8.0,
+    timeout_seconds: float = 25.0,
 ) -> tuple[str, str]:
     """Try MAX local AI for dynamic in-character NPC dialogue, falling back cleanly."""
     prompt = (

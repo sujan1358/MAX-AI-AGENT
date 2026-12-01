@@ -3,10 +3,20 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from openjarvis.max.db import MaxDatabase
 from openjarvis.max.security import SecurityEngine
+
+
+def _build_or_tsquery(query: str) -> str:
+    """Convert a natural-language query into a safe PostgreSQL OR tsquery string."""
+    tokens = [tok for tok in re.findall(r"[A-Za-z0-9_]+", query) if len(tok) >= 2]
+    if not tokens:
+        return ""
+    unique = list(dict.fromkeys(tokens[:12]))
+    return " | ".join(unique)
 
 
 class MemoryEngine:
@@ -229,22 +239,25 @@ class MemoryEngine:
     def search_episodes(self, query: str = "", *, limit: int = 6) -> list[dict[str, Any]]:
         """Retrieve relevant episodic retrospectives using PG full-text ranking or recency."""
         cleaned = query.strip()
+        or_q = _build_or_tsquery(cleaned)
         with self.db.connection() as conn:
             with conn.cursor() as cur:
-                if cleaned:
+                if cleaned and or_q:
                     cur.execute(
                         f"""
                         SELECT id, task_id, title, outcome, lesson_summary,
                                files_changed_json, importance_score, created_at
                         FROM {self.db.schema}.memory_episodes
                         WHERE to_tsvector('english', title || ' ' || lesson_summary)
-                              @@ websearch_to_tsquery('english', %s)
+                              @@ to_tsquery('english', %s)
                            OR title ILIKE %s
                            OR lesson_summary ILIKE %s
-                        ORDER BY importance_score DESC, created_at DESC
+                        ORDER BY (ts_rank(to_tsvector('english', title || ' ' || lesson_summary),
+                                          to_tsquery('english', %s)) + importance_score) DESC,
+                                 created_at DESC
                         LIMIT %s
                         """,
-                        (cleaned, f"%{cleaned}%", f"%{cleaned}%", limit),
+                        (or_q, f"%{cleaned}%", f"%{cleaned}%", or_q, limit),
                     )
                 else:
                     cur.execute(
@@ -262,32 +275,33 @@ class MemoryEngine:
     def recall_context(self, query: str = "", *, limit: int = 8) -> dict[str, Any]:
         """Assemble ranked long-term project memory (FTS facts, episodes, decisions, arch, errors)."""
         cleaned = query.strip()
+        or_q = _build_or_tsquery(cleaned)
         pattern = f"%{cleaned}%" if cleaned else "%"
         with self.db.connection() as conn:
             with conn.cursor() as cur:
-                if cleaned:
+                if cleaned and or_q:
                     cur.execute(
                         f"""
                         SELECT id, category, subject, content, importance_score, created_at,
                                ts_rank(
                                    to_tsvector('english', category || ' ' || subject || ' ' || content),
-                                   websearch_to_tsquery('english', %s)
+                                   to_tsquery('english', %s)
                                ) AS fts_rank
                         FROM {self.db.schema}.memory_facts
                         WHERE trust_tier NOT IN ('untrusted', 'archived')
                           AND (
                               to_tsvector('english', category || ' ' || subject || ' ' || content)
-                                  @@ websearch_to_tsquery('english', %s)
+                                  @@ to_tsquery('english', %s)
                               OR subject ILIKE %s
                               OR content ILIKE %s
                               OR category ILIKE %s
                           )
                         ORDER BY (ts_rank(to_tsvector('english', category || ' ' || subject || ' ' || content),
-                                          websearch_to_tsquery('english', %s)) + importance_score) DESC,
+                                          to_tsquery('english', %s)) + importance_score) DESC,
                                  created_at DESC
                         LIMIT %s
                         """,
-                        (cleaned, cleaned, pattern, pattern, pattern, cleaned, limit),
+                        (or_q, or_q, pattern, pattern, pattern, or_q, limit),
                     )
                 else:
                     cur.execute(

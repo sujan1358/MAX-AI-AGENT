@@ -807,6 +807,14 @@ def test_stage3_approval_center_and_routes_registered(
     assert "KING Approval Center & Tasks" in _DASHBOARD_HTML
 
 
+def test_memory_or_tsquery_tokenizes_multi_word_queries() -> None:
+    from openjarvis.max.memory import _build_or_tsquery
+
+    assert _build_or_tsquery("full text search episodic!") == "full | text | search | episodic"
+    assert _build_or_tsquery("a !") == ""
+
+
+
 
 
 
