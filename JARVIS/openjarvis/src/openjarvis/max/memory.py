@@ -24,6 +24,7 @@ class MemoryEngine:
         *,
         trust_tier: str = "trusted",
         source_task_id: int | None = None,
+        importance_score: float = 1.0,
         mirror_public: bool = False,
     ) -> int:
         """Store a durable memory fact in PostgreSQL (deduplicated)."""
@@ -33,13 +34,22 @@ class MemoryEngine:
                 cur.execute(
                     f"""
                     INSERT INTO {self.db.schema}.memory_facts
-                        (category, subject, content, trust_tier, source_task_id)
-                    VALUES (%s, %s, %s, %s, %s)
+                        (category, subject, content, trust_tier, source_task_id, importance_score)
+                    VALUES (%s, %s, %s, %s, %s, %s)
                     ON CONFLICT (category, subject, content)
-                    DO UPDATE SET trust_tier = EXCLUDED.trust_tier
+                    DO UPDATE SET
+                        trust_tier = EXCLUDED.trust_tier,
+                        importance_score = GREATEST({self.db.schema}.memory_facts.importance_score, EXCLUDED.importance_score)
                     RETURNING id
                     """,
-                    (category, subject, safe_content, trust_tier, source_task_id),
+                    (
+                        category,
+                        subject,
+                        safe_content,
+                        trust_tier,
+                        source_task_id,
+                        importance_score,
+                    ),
                 )
                 fact_id = int(cur.fetchone()["id"])
                 if mirror_public:
@@ -184,23 +194,124 @@ class MemoryEngine:
                 row = cur.fetchone()
                 return dict(row) if row else None
 
-    def recall_context(self, query: str = "", *, limit: int = 8) -> dict[str, Any]:
-        """Assemble concise memory context (facts, decisions, latest architecture, recent errors)."""
-        pattern = f"%{query.strip()}%" if query.strip() else "%"
+    def record_episode(
+        self,
+        *,
+        task_id: int | None,
+        title: str,
+        outcome: str,
+        lesson_summary: str,
+        files_changed: list[str] | None = None,
+        importance_score: float = 1.2,
+    ) -> int:
+        """Persist an episodic task retrospective for long-term project recall."""
+        safe_lesson = self.security.sanitize_text(lesson_summary)
         with self.db.connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     f"""
-                    SELECT category, subject, content, created_at
-                    FROM {self.db.schema}.memory_facts
-                    WHERE trust_tier <> 'untrusted'
-                      AND (subject ILIKE %s OR content ILIKE %s OR category ILIKE %s)
-                    ORDER BY created_at DESC
-                    LIMIT %s
+                    INSERT INTO {self.db.schema}.memory_episodes
+                        (task_id, title, outcome, lesson_summary, files_changed_json, importance_score)
+                    VALUES (%s, %s, %s, %s, %s::jsonb, %s)
+                    RETURNING id
                     """,
-                    (pattern, pattern, pattern, limit),
+                    (
+                        task_id,
+                        title[:300],
+                        outcome,
+                        safe_lesson[:4000],
+                        json.dumps(files_changed or []),
+                        importance_score,
+                    ),
                 )
+                return int(cur.fetchone()["id"])
+
+    def search_episodes(self, query: str = "", *, limit: int = 6) -> list[dict[str, Any]]:
+        """Retrieve relevant episodic retrospectives using PG full-text ranking or recency."""
+        cleaned = query.strip()
+        with self.db.connection() as conn:
+            with conn.cursor() as cur:
+                if cleaned:
+                    cur.execute(
+                        f"""
+                        SELECT id, task_id, title, outcome, lesson_summary,
+                               files_changed_json, importance_score, created_at
+                        FROM {self.db.schema}.memory_episodes
+                        WHERE to_tsvector('english', title || ' ' || lesson_summary)
+                              @@ websearch_to_tsquery('english', %s)
+                           OR title ILIKE %s
+                           OR lesson_summary ILIKE %s
+                        ORDER BY importance_score DESC, created_at DESC
+                        LIMIT %s
+                        """,
+                        (cleaned, f"%{cleaned}%", f"%{cleaned}%", limit),
+                    )
+                else:
+                    cur.execute(
+                        f"""
+                        SELECT id, task_id, title, outcome, lesson_summary,
+                               files_changed_json, importance_score, created_at
+                        FROM {self.db.schema}.memory_episodes
+                        ORDER BY created_at DESC
+                        LIMIT %s
+                        """,
+                        (limit,),
+                    )
+                return [dict(r) for r in cur.fetchall()]
+
+    def recall_context(self, query: str = "", *, limit: int = 8) -> dict[str, Any]:
+        """Assemble ranked long-term project memory (FTS facts, episodes, decisions, arch, errors)."""
+        cleaned = query.strip()
+        pattern = f"%{cleaned}%" if cleaned else "%"
+        with self.db.connection() as conn:
+            with conn.cursor() as cur:
+                if cleaned:
+                    cur.execute(
+                        f"""
+                        SELECT id, category, subject, content, importance_score, created_at,
+                               ts_rank(
+                                   to_tsvector('english', category || ' ' || subject || ' ' || content),
+                                   websearch_to_tsquery('english', %s)
+                               ) AS fts_rank
+                        FROM {self.db.schema}.memory_facts
+                        WHERE trust_tier NOT IN ('untrusted', 'archived')
+                          AND (
+                              to_tsvector('english', category || ' ' || subject || ' ' || content)
+                                  @@ websearch_to_tsquery('english', %s)
+                              OR subject ILIKE %s
+                              OR content ILIKE %s
+                              OR category ILIKE %s
+                          )
+                        ORDER BY (ts_rank(to_tsvector('english', category || ' ' || subject || ' ' || content),
+                                          websearch_to_tsquery('english', %s)) + importance_score) DESC,
+                                 created_at DESC
+                        LIMIT %s
+                        """,
+                        (cleaned, cleaned, pattern, pattern, pattern, cleaned, limit),
+                    )
+                else:
+                    cur.execute(
+                        f"""
+                        SELECT id, category, subject, content, importance_score, created_at
+                        FROM {self.db.schema}.memory_facts
+                        WHERE trust_tier NOT IN ('untrusted', 'archived')
+                        ORDER BY importance_score DESC, created_at DESC
+                        LIMIT %s
+                        """,
+                        (limit,),
+                    )
                 facts = [dict(r) for r in cur.fetchall()]
+                fact_ids = [int(f["id"]) for f in facts if f.get("id") is not None]
+                if fact_ids:
+                    cur.execute(
+                        f"""
+                        UPDATE {self.db.schema}.memory_facts
+                        SET access_count = access_count + 1,
+                            last_accessed_at = NOW()
+                        WHERE id = ANY(%s)
+                        """,
+                        (fact_ids,),
+                    )
 
                 cur.execute(
                     f"""
@@ -227,14 +338,21 @@ class MemoryEngine:
                     SELECT error_signature, root_cause, solution, verified
                     FROM {self.db.schema}.errors_and_solutions
                     WHERE solution <> ''
-                    ORDER BY updated_at DESC
+                    ORDER BY verified DESC, updated_at DESC
                     LIMIT 5
                     """
                 )
                 solutions = [dict(r) for r in cur.fetchall()]
 
+        episodes: list[dict[str, Any]] = []
+        try:
+            episodes = self.search_episodes(cleaned, limit=min(5, limit))
+        except Exception:
+            episodes = []
+
         return {
             "facts": facts,
+            "episodes": episodes,
             "decisions": decisions,
             "architecture": dict(arch) if arch else None,
             "error_solutions": solutions,

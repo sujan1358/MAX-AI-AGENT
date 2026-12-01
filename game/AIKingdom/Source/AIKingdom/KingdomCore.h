@@ -25,6 +25,12 @@ public:
 
 	void CheckBackendHealth(FApiCallback OnComplete) const;
 	void CreateKingdomTask(const FString& Title, const FString& Description, FApiCallback OnComplete) const;
+	void FetchWorldState(FApiCallback OnComplete) const;
+	void AdvanceWorldTick(FApiCallback OnComplete) const;
+	void FetchNpcs(FApiCallback OnComplete) const;
+	void SeedStarterNpcs(FApiCallback OnComplete) const;
+	void InteractWithNpc(int32 NpcId, const FString& Message, FApiCallback OnComplete) const;
+	void UpsertNpc(const FString& Name, const FString& Role, const FString& Mood, const FString& Location, FApiCallback OnComplete) const;
 	void AskMaxAgent(const FString& Prompt, FApiCallback OnComplete) const;
 	void FetchMaxStatus(FApiCallback OnComplete) const;
 

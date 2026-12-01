@@ -142,10 +142,148 @@ CREATE TABLE IF NOT EXISTS {schema}.audit_logs (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS {schema}.improvement_proposals (
+    id              BIGSERIAL PRIMARY KEY,
+    category        TEXT NOT NULL DEFAULT 'strategy',
+    title           TEXT NOT NULL,
+    analysis        TEXT NOT NULL DEFAULT '',
+    proposal        TEXT NOT NULL,
+    requires_king_approval BOOLEAN NOT NULL DEFAULT TRUE,
+    status          TEXT NOT NULL DEFAULT 'proposed',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS {schema}.agent_runs (
+    id              BIGSERIAL PRIMARY KEY,
+    task_id         BIGINT REFERENCES {schema}.tasks(id) ON DELETE CASCADE,
+    agent_role      TEXT NOT NULL,
+    step_title      TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'completed',
+    duration_ms     INTEGER NOT NULL DEFAULT 0,
+    output_summary  TEXT NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS {schema}.project_goals (
+    id              BIGSERIAL PRIMARY KEY,
+    title           TEXT NOT NULL UNIQUE,
+    domain          TEXT NOT NULL DEFAULT 'ai_kingdom',
+    priority        INTEGER NOT NULL DEFAULT 50,
+    progress_pct    INTEGER NOT NULL DEFAULT 0,
+    status          TEXT NOT NULL DEFAULT 'active',
+    notes           TEXT NOT NULL DEFAULT '',
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS {schema}.code_reviews (
+    id              BIGSERIAL PRIMARY KEY,
+    task_id         BIGINT REFERENCES {schema}.tasks(id) ON DELETE CASCADE,
+    verdict         TEXT NOT NULL,
+    reviewer_role   TEXT NOT NULL DEFAULT 'IndependentCodeReviewer',
+    findings_json   JSONB NOT NULL DEFAULT '[]'::jsonb,
+    summary         TEXT NOT NULL DEFAULT '',
+    reviewed_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS {schema}.dependency_reports (
+    id              BIGSERIAL PRIMARY KEY,
+    ecosystem       TEXT NOT NULL,
+    package_count   INTEGER NOT NULL DEFAULT 0,
+    outdated_json   JSONB NOT NULL DEFAULT '[]'::jsonb,
+    vulnerabilities_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    summary         TEXT NOT NULL DEFAULT '',
+    scanned_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS {schema}.performance_metrics (
+    id              BIGSERIAL PRIMARY KEY,
+    cpu_percent     DOUBLE PRECISION NOT NULL DEFAULT 0,
+    ram_percent     DOUBLE PRECISION NOT NULL DEFAULT 0,
+    ram_available_mb DOUBLE PRECISION NOT NULL DEFAULT 0,
+    vram_used_mb    DOUBLE PRECISION NOT NULL DEFAULT 0,
+    vram_total_mb   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    recommendation  TEXT NOT NULL DEFAULT '',
+    recorded_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS {schema}.visual_actions (
+    id              BIGSERIAL PRIMARY KEY,
+    action_type     TEXT NOT NULL,
+    target_desc     TEXT NOT NULL DEFAULT '',
+    screenshot_path TEXT NOT NULL DEFAULT '',
+    approved        BOOLEAN NOT NULL DEFAULT FALSE,
+    outcome         TEXT NOT NULL DEFAULT 'pending',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Stage 3 Additive Tables & Columns
+CREATE TABLE IF NOT EXISTS {schema}.memory_episodes (
+    id                 BIGSERIAL PRIMARY KEY,
+    task_id            BIGINT REFERENCES {schema}.tasks(id) ON DELETE SET NULL,
+    title              TEXT NOT NULL,
+    outcome            TEXT NOT NULL DEFAULT 'completed',
+    lesson_summary     TEXT NOT NULL,
+    files_changed_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    importance_score   DOUBLE PRECISION NOT NULL DEFAULT 1.0,
+    access_count       INTEGER NOT NULL DEFAULT 0,
+    last_accessed_at   TIMESTAMPTZ,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS {schema}.loop_state (
+    id                    INTEGER PRIMARY KEY DEFAULT 1,
+    desired_state         TEXT NOT NULL DEFAULT 'stopped',
+    actual_state          TEXT NOT NULL DEFAULT 'idle',
+    cycle_count           INTEGER NOT NULL DEFAULT 0,
+    consecutive_failures  INTEGER NOT NULL DEFAULT 0,
+    cooldown_until        TIMESTAMPTZ,
+    last_error            TEXT NOT NULL DEFAULT '',
+    last_summary_json     JSONB NOT NULL DEFAULT '{{}}'::jsonb,
+    last_heartbeat_at     TIMESTAMPTZ,
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO {schema}.loop_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS {schema}.model_telemetry (
+    id              BIGSERIAL PRIMARY KEY,
+    task_id         BIGINT REFERENCES {schema}.tasks(id) ON DELETE SET NULL,
+    role            TEXT NOT NULL DEFAULT 'Developer',
+    model_name      TEXT NOT NULL,
+    num_ctx         INTEGER NOT NULL DEFAULT 8192,
+    duration_ms     INTEGER NOT NULL DEFAULT 0,
+    success         BOOLEAN NOT NULL DEFAULT TRUE,
+    error_message   TEXT NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE {schema}.tasks ADD COLUMN IF NOT EXISTS cooldown_until TIMESTAMPTZ;
+ALTER TABLE {schema}.tasks ADD COLUMN IF NOT EXISTS goal_id BIGINT;
+
+ALTER TABLE {schema}.task_steps ADD COLUMN IF NOT EXISTS assigned_role TEXT NOT NULL DEFAULT 'Developer';
+ALTER TABLE {schema}.task_steps ADD COLUMN IF NOT EXISTS depends_on_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE {schema}.task_steps ADD COLUMN IF NOT EXISTS acceptance_check TEXT NOT NULL DEFAULT '';
+ALTER TABLE {schema}.task_steps ADD COLUMN IF NOT EXISTS complexity TEXT NOT NULL DEFAULT 'medium';
+ALTER TABLE {schema}.task_steps ADD COLUMN IF NOT EXISTS heal_attempts INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE {schema}.memory_facts ADD COLUMN IF NOT EXISTS importance_score DOUBLE PRECISION NOT NULL DEFAULT 1.0;
+ALTER TABLE {schema}.memory_facts ADD COLUMN IF NOT EXISTS access_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE {schema}.memory_facts ADD COLUMN IF NOT EXISTS last_accessed_at TIMESTAMPTZ;
+
+ALTER TABLE {schema}.approval_requests ADD COLUMN IF NOT EXISTS impact_summary TEXT NOT NULL DEFAULT '';
+ALTER TABLE {schema}.approval_requests ADD COLUMN IF NOT EXISTS affected_files_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE {schema}.approval_requests ADD COLUMN IF NOT EXISTS rollback_plan TEXT NOT NULL DEFAULT '';
+ALTER TABLE {schema}.approval_requests ADD COLUMN IF NOT EXISTS decision_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE {schema}.approval_requests ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+
 CREATE INDEX IF NOT EXISTS idx_{schema}_tasks_status_prio
     ON {schema}.tasks (status, priority DESC, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_{schema}_approvals_status
     ON {schema}.approval_requests (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_{schema}_memory_facts_fts
+    ON {schema}.memory_facts USING GIN (to_tsvector('english', category || ' ' || subject || ' ' || content));
+CREATE INDEX IF NOT EXISTS idx_{schema}_memory_episodes_fts
+    ON {schema}.memory_episodes USING GIN (to_tsvector('english', title || ' ' || lesson_summary));
 """
 
 

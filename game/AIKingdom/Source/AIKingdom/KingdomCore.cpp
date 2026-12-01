@@ -48,6 +48,59 @@ void KingdomCore::CreateKingdomTask(const FString& Title, const FString& Descrip
 	SendJsonRequest(TEXT("POST"), BackendUrl + TEXT("/tasks"), Body, MoveTemp(OnComplete));
 }
 
+void KingdomCore::FetchWorldState(FApiCallback OnComplete) const
+{
+	SendJsonRequest(TEXT("GET"), BackendUrl + TEXT("/world"), TEXT(""), MoveTemp(OnComplete));
+}
+
+void KingdomCore::AdvanceWorldTick(FApiCallback OnComplete) const
+{
+	SendJsonRequest(TEXT("POST"), BackendUrl + TEXT("/world/tick"), TEXT("{}"), MoveTemp(OnComplete));
+}
+
+void KingdomCore::FetchNpcs(FApiCallback OnComplete) const
+{
+	SendJsonRequest(TEXT("GET"), BackendUrl + TEXT("/npcs"), TEXT(""), MoveTemp(OnComplete));
+}
+
+void KingdomCore::SeedStarterNpcs(FApiCallback OnComplete) const
+{
+	SendJsonRequest(TEXT("POST"), BackendUrl + TEXT("/npcs/seed"), TEXT("{}"), MoveTemp(OnComplete));
+}
+
+void KingdomCore::InteractWithNpc(int32 NpcId, const FString& Message, FApiCallback OnComplete) const
+{
+	TSharedRef<FJsonObject> Payload = MakeShared<FJsonObject>();
+	Payload->SetStringField(TEXT("message"), Message);
+
+	FString Body;
+	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Body);
+	FJsonSerializer::Serialize(Payload, Writer);
+
+	const FString Url = FString::Printf(TEXT("%s/npcs/%d/interact"), *BackendUrl, NpcId);
+	SendJsonRequest(TEXT("POST"), Url, Body, MoveTemp(OnComplete));
+}
+
+void KingdomCore::UpsertNpc(
+	const FString& Name,
+	const FString& Role,
+	const FString& Mood,
+	const FString& Location,
+	FApiCallback OnComplete) const
+{
+	TSharedRef<FJsonObject> Payload = MakeShared<FJsonObject>();
+	Payload->SetStringField(TEXT("name"), Name);
+	Payload->SetStringField(TEXT("role"), Role);
+	Payload->SetStringField(TEXT("mood"), Mood);
+	Payload->SetStringField(TEXT("location"), Location);
+
+	FString Body;
+	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Body);
+	FJsonSerializer::Serialize(Payload, Writer);
+
+	SendJsonRequest(TEXT("POST"), BackendUrl + TEXT("/npcs"), Body, MoveTemp(OnComplete));
+}
+
 void KingdomCore::AskMaxAgent(const FString& Prompt, FApiCallback OnComplete) const
 {
 	TSharedRef<FJsonObject> Payload = MakeShared<FJsonObject>();

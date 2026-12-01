@@ -9,6 +9,12 @@ import psycopg
 from psycopg.rows import dict_row
 
 from AIKingdom.config import Settings, load_settings
+from AIKingdom.simulation import (
+    STARTER_NPCS,
+    generate_ai_npc_reply,
+    generate_npc_reply,
+    next_world_values,
+)
 
 
 class KingdomDatabase:
@@ -124,6 +130,24 @@ class KingdomDatabase:
                 )
                 return [dict(r) for r in cur.fetchall()]
 
+    def search_memories(
+        self, query: str, agent_id: int = 1, limit: int = 25
+    ) -> list[dict[str, Any]]:
+        pattern = f"%{query.strip()}%"
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, agent_id, content, created_at
+                    FROM public.memories
+                    WHERE agent_id = %s AND content ILIKE %s
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT %s;
+                    """,
+                    (agent_id, pattern, limit),
+                )
+                return [dict(r) for r in cur.fetchall()]
+
     def add_memory(self, content: str, agent_id: int = 1) -> dict[str, Any]:
         with self.connection() as conn:
             with conn.cursor() as cur:
@@ -181,3 +205,190 @@ class KingdomDatabase:
                     (limit,),
                 )
                 return [dict(r) for r in cur.fetchall()]
+
+    def ensure_game_schema(self) -> None:
+        """Idempotently create AI Kingdom game world & NPC tables."""
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS public.world_state (
+                        id INTEGER PRIMARY KEY DEFAULT 1,
+                        kingdom_name TEXT NOT NULL DEFAULT 'AI Kingdom',
+                        day INTEGER NOT NULL DEFAULT 1,
+                        time_of_day TEXT NOT NULL DEFAULT 'Morning',
+                        prosperity INTEGER NOT NULL DEFAULT 50,
+                        treasury INTEGER NOT NULL DEFAULT 1000,
+                        alert_level TEXT NOT NULL DEFAULT 'Peaceful',
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                    INSERT INTO public.world_state (id) VALUES (1)
+                    ON CONFLICT (id) DO NOTHING;
+
+                    CREATE TABLE IF NOT EXISTS public.npcs (
+                        id SERIAL PRIMARY KEY,
+                        name TEXT NOT NULL UNIQUE,
+                        role TEXT NOT NULL,
+                        mood TEXT NOT NULL DEFAULT 'Neutral',
+                        location TEXT NOT NULL DEFAULT 'Town Square',
+                        status TEXT NOT NULL DEFAULT 'Active',
+                        notes TEXT NOT NULL DEFAULT '',
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                    """
+                )
+
+    def get_world_state(self) -> dict[str, Any]:
+        self.ensure_game_schema()
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM public.world_state WHERE id = 1;")
+                return dict(cur.fetchone())
+
+    def update_world_state(
+        self,
+        *,
+        kingdom_name: str | None = None,
+        day: int | None = None,
+        time_of_day: str | None = None,
+        prosperity: int | None = None,
+        treasury: int | None = None,
+        alert_level: str | None = None,
+    ) -> dict[str, Any]:
+        self.ensure_game_schema()
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE public.world_state
+                    SET kingdom_name = COALESCE(%s, kingdom_name),
+                        day = COALESCE(%s, day),
+                        time_of_day = COALESCE(%s, time_of_day),
+                        prosperity = COALESCE(%s, prosperity),
+                        treasury = COALESCE(%s, treasury),
+                        alert_level = COALESCE(%s, alert_level),
+                        updated_at = NOW()
+                    WHERE id = 1
+                    RETURNING *;
+                    """,
+                    (kingdom_name, day, time_of_day, prosperity, treasury, alert_level),
+                )
+                return dict(cur.fetchone())
+
+    def list_npcs(self, limit: int = 100) -> list[dict[str, Any]]:
+        self.ensure_game_schema()
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT * FROM public.npcs ORDER BY id ASC LIMIT %s;",
+                    (limit,),
+                )
+                return [dict(r) for r in cur.fetchall()]
+
+    def upsert_npc(
+        self,
+        *,
+        name: str,
+        role: str,
+        mood: str = "Neutral",
+        location: str = "Town Square",
+        status: str = "Active",
+        notes: str = "",
+    ) -> dict[str, Any]:
+        self.ensure_game_schema()
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO public.npcs (name, role, mood, location, status, notes)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (name)
+                    DO UPDATE SET
+                        role = EXCLUDED.role,
+                        mood = EXCLUDED.mood,
+                        location = EXCLUDED.location,
+                        status = EXCLUDED.status,
+                        notes = EXCLUDED.notes,
+                        updated_at = NOW()
+                    RETURNING *;
+                    """,
+                    (name, role, mood, location, status, notes),
+                )
+                return dict(cur.fetchone())
+
+    def update_npc(
+        self,
+        npc_id: int,
+        *,
+        mood: str | None = None,
+        location: str | None = None,
+        status: str | None = None,
+        notes: str | None = None,
+    ) -> dict[str, Any] | None:
+        self.ensure_game_schema()
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE public.npcs
+                    SET mood = COALESCE(%s, mood),
+                        location = COALESCE(%s, location),
+                        status = COALESCE(%s, status),
+                        notes = COALESCE(%s, notes),
+                        updated_at = NOW()
+                    WHERE id = %s
+                    RETURNING *;
+                    """,
+                    (mood, location, status, notes, npc_id),
+                )
+                row = cur.fetchone()
+                return dict(row) if row else None
+
+    def seed_starter_npcs(self) -> list[dict[str, Any]]:
+        """Idempotently populate starter AI Kingdom NPCs."""
+        return [self.upsert_npc(**npc) for npc in STARTER_NPCS]
+
+    def advance_world_tick(self) -> dict[str, Any]:
+        """Advance kingdom time of day, update prosperity/treasury, and log activity."""
+        current = self.get_world_state()
+        npcs = self.list_npcs()
+        active_npcs = sum(1 for n in npcs if n.get("status") == "Active")
+        tasks = self.list_tasks(limit=200)
+        done_tasks = sum(1 for t in tasks if t.get("status") == "Done")
+        nxt = next_world_values(current, active_npcs, done_tasks)
+        updated = self.update_world_state(**nxt)
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id FROM public.agents WHERE name = 'MAX' LIMIT 1;")
+                ag = cur.fetchone()
+                if ag:
+                    cur.execute(
+                        "INSERT INTO public.activity_logs (agent_id, action, details) VALUES (%s, %s, %s);",
+                        (
+                            ag["id"],
+                            f"World tick -> Day {updated['day']} ({updated['time_of_day']})",
+                            f"prosperity={updated['prosperity']}, treasury={updated['treasury']}",
+                        ),
+                    )
+        return updated
+
+    def interact_with_npc(
+        self, npc_id: int, message: str, *, use_ai: bool = False
+    ) -> dict[str, Any] | None:
+        """Interact with an NPC, returning reply and recording conversation if agent exists."""
+        self.ensure_game_schema()
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM public.npcs WHERE id = %s;", (npc_id,))
+                row = cur.fetchone()
+        if not row:
+            return None
+        npc = dict(row)
+        world = self.get_world_state()
+        if use_ai:
+            reply, source = generate_ai_npc_reply(npc, world, message)
+        else:
+            reply, source = generate_npc_reply(npc, world, message), "rule"
+        self.add_conversation("King", f"[To {npc['name']}] {message}")
+        self.add_conversation("Agent", reply)
+        return {"npc": npc, "world": world, "reply": reply, "source": source}

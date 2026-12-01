@@ -94,6 +94,42 @@ class DebuggingEngine:
             "solution": solution,
         }
 
+    def propose_repair_action(
+        self,
+        *,
+        task_id: int | None,
+        step_title: str,
+        error_text: str,
+        context_snippet: str = "",
+        use_llm: bool = True,
+    ) -> dict[str, Any]:
+        """Diagnose a failure and produce a structured patch/write repair action if possible."""
+        diag = self.diagnose(error_text, task_id=task_id, use_llm=use_llm)
+        repair: dict[str, Any] = {
+            "signature": diag["signature"],
+            "root_cause": diag.get("root_cause", ""),
+            "solution": diag.get("solution", ""),
+            "action": "noop",
+        }
+        if not use_llm:
+            return repair
+
+        safe_err = self.security.sanitize_text(error_text)[:2000]
+        proposal = self.reasoning.reason_json(
+            (
+                f"Self-heal failed step '{step_title}'.\n"
+                f"Diagnosis: {repair['root_cause']} | Solution hint: {repair['solution']}\n"
+                f"Failure details:\n{safe_err}\n\n"
+                'JSON schema: {"action": "patch|write|noop", "path": "relative/path", "target": str, "replacement": str, "content": str, "note": str}'
+            ),
+            context_summary=context_snippet[:2000],
+            role="Developer",
+            task_id=task_id,
+        )
+        if proposal and isinstance(proposal, dict):
+            repair.update(proposal)
+        return repair
+
     def mark_solution_verified(self, signature: str, solution: str) -> None:
         """Mark a fix as verified in PostgreSQL after tests pass."""
         self.memory.record_error_solution(

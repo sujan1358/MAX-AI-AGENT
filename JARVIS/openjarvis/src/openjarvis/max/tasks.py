@@ -33,6 +33,7 @@ class TaskManagementEngine:
         *,
         source: str = "king",
         priority: int = 50,
+        goal_id: int | None = None,
     ) -> int:
         """Insert a task into max.tasks (and mirror to public.tasks if present)."""
         tier = self.security.classify_action("code", f"{title} {description}").value
@@ -43,8 +44,8 @@ class TaskManagementEngine:
                     f"""
                     INSERT INTO {self.db.schema}.tasks
                         (title, description, source, priority, status, risk_tier,
-                         max_attempts, public_task_id)
-                    VALUES (%s, %s, %s, %s, 'queued', %s, %s, %s)
+                         max_attempts, public_task_id, goal_id)
+                    VALUES (%s, %s, %s, %s, 'queued', %s, %s, %s, %s)
                     RETURNING id
                     """,
                     (
@@ -55,6 +56,7 @@ class TaskManagementEngine:
                         tier,
                         self.config.max_retries_per_step,
                         public_id,
+                        goal_id,
                     ),
                 )
                 task_id = int(cur.fetchone()["id"])
@@ -103,14 +105,29 @@ class TaskManagementEngine:
                 (pub_status, pub_id),
             )
 
+    def set_task_cooldown(self, task_id: int, seconds: int) -> None:
+        """Apply an exponential retry cooldown window so failed tasks do not spin."""
+        with self.db.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    UPDATE {self.db.schema}.tasks
+                    SET cooldown_until = NOW() + (%s * INTERVAL '1 second'),
+                        updated_at = NOW()
+                    WHERE id = %s
+                    """,
+                    (max(0, int(seconds)), task_id),
+                )
+
     def claim_next(self) -> dict[str, Any] | None:
-        """Atomically claim the highest-priority queued (or recoverable) task."""
+        """Atomically claim the highest-priority runnable task respecting cooldowns."""
         with self.db.connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     f"""
                     SELECT * FROM {self.db.schema}.tasks
                     WHERE status IN ('queued', 'planning', 'in_progress', 'testing', 'debugging')
+                      AND (cooldown_until IS NULL OR cooldown_until <= NOW())
                     ORDER BY
                         CASE WHEN status = 'queued' THEN 1 ELSE 0 END ASC,
                         priority DESC,
@@ -128,6 +145,7 @@ class TaskManagementEngine:
                     UPDATE {self.db.schema}.tasks
                     SET status = 'in_progress',
                         attempt_count = attempt_count + 1,
+                        cooldown_until = NULL,
                         updated_at = NOW()
                     WHERE id = %s
                     RETURNING *

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Tuple
+from typing import Dict, Tuple
 
 
 def _parse_dotenv(dotenv_path: Path) -> dict[str, str]:
@@ -85,12 +85,26 @@ class MaxConfig:
     ollama_url: str = "http://127.0.0.1:11434"
     model: str = "qwen2.5-coder:3b"
     fallback_models: Tuple[str, ...] = ("qwen3:4b", "qwen2.5-coder:1.5b", "qwen3:1.7b")
+    role_models: Dict[str, Tuple[str, ...]] = field(
+        default_factory=lambda: {
+            "Architect": ("qwen3:4b", "qwen3:1.7b", "qwen2.5-coder:3b"),
+            "Research": ("qwen3:4b", "qwen3:1.7b", "qwen2.5-coder:3b"),
+            "Developer": ("qwen2.5-coder:3b", "qwen2.5-coder:1.5b"),
+            "Tester": ("qwen2.5-coder:3b", "qwen2.5-coder:1.5b"),
+            "SecurityAuditor": ("qwen2.5-coder:3b", "qwen3:4b"),
+            "IndependentCodeReviewer": ("qwen2.5-coder:3b", "qwen3:4b"),
+            "Documentation": ("qwen3:1.7b", "qwen2.5-coder:3b"),
+        }
+    )
     num_ctx: int = 8192
 
     # Resource & loop guardrails (16 GB RAM, 4 GB VRAM)
     max_ram_percent: float = 92.0
     max_turns: int = 20
     max_retries_per_step: int = 3
+    max_heal_attempts: int = 2
+    loop_failure_limit: int = 3
+    approval_ttl_hours: int = 72
     command_timeout_seconds: int = 120
 
     @property

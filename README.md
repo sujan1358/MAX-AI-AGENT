@@ -1,43 +1,33 @@
-# MAX-AI-AGENT
+# AI Kingdom & MAX Autonomous AI Developer
 
-**MAX** (Character: Labrador Retriever) is a dedicated **Level 4 Autonomous AI Developer** built for the **AI Kingdom** project, powered by a customized OpenJarvis core, **Ollama** local inference (`qwen2.5-coder:3b`), **PostgreSQL**, and **FastAPI**.
+**AI Kingdom** is an Unreal Engine C++ game paired with a FastAPI/PostgreSQL backend and **MAX** (Labrador Retriever) — a dedicated Level 4 Autonomous AI Developer built on OpenJarvis and local Ollama inference (`qwen2.5-coder:3b`).
 
-## Architecture (Single Agent, 10 Internal Engines)
-
-MAX operates as **one** unified agent (`MaxAgent` in `JARVIS/openjarvis/src/openjarvis/max/agent.py`) composed of 10 internal engines:
-
-1. **Reasoning Engine** (`reasoning.py`) — Local Ollama / optional cloud LLM interface
-2. **Planning Engine** (`planning.py`) — Risk-classified step planning stored in PostgreSQL
-3. **Coding Engine** (`coding.py`) — Workspace-jailed file edits, Git checkpoints, safe remote sync
-4. **Research Engine** (`research.py`) — Incremental Python AST & Unreal C++ symbol indexer + opportunity discovery
-5. **Testing Engine** (`testing.py`) — RAM-guarded `pytest` & syntax runner
-6. **Debugging Engine** (`debugging.py`) — Traceback signatures & PostgreSQL error-solution memory
-7. **Memory Engine** (`memory.py`) — Persistent facts, architecture snapshots, technical decisions, dev history
-8. **Task Management Engine** (`tasks.py`) — PostgreSQL `SKIP LOCKED` queue, priorities, crash-recovery checkpoints
-9. **Security Engine** (`security.py`) — AI Kingdom workspace jail, secret stripping, and KING approval gates
-10. **Reporting Engine** (`reporting.py`) — Structured reports & approval briefs for the KING
-
-## Repository Layout
-
-- `JARVIS/openjarvis/src/openjarvis/max/` — MAX core agent, 10 internal engines, FastAPI `/v1/max/*` routes, and `max` CLI
-- `JARVIS/openjarvis/tests/test_max_agent.py` — Unit tests for MAX
-- `backend/AIKingdom/` — AI Kingdom FastAPI backend (`/health`, `/agents`, `/tasks`, `/memories`, `/conversations`, `/activity`)
-- `backend/tests/test_backend.py` — Backend unit tests
-- `game/AIKingdom/` — Unreal Engine C++ source and configuration (`Source/`, `Config/`, `AIKingdom.uproject`)
-- `docs/architecture.md` — AI Kingdom architecture overview
-- `scripts/sync_max_repo.ps1` — Clean sync & push helper for this repository
-
-## Quick Start
+## Quick Start (Windows)
 
 ```powershell
-cd JARVIS\openjarvis
-uv sync --extra desktop --extra dev --group desktop-native
+# Start Ollama (D:\Ollama), AI Kingdom Backend (8010), and MAX Web UI (8000 / 5173)
+powershell -ExecutionPolicy Bypass -File d:\AI_KINGDOM\scripts\start_max.ps1 -OpenBrowser
 
-uv run max init-db       # Create max.* tables in PostgreSQL (ai_kingdom)
-uv run max index         # Index AI Kingdom codebase
-uv run max status        # View MAX status & report
-uv run max discover      # Discover & enqueue development tasks
-uv run max run           # Run one autonomous cycle
-uv run max loop          # Run continuous Level 4 autonomous mode
-uv run max chat          # Interactive chat with MAX
+# Stop local servers
+powershell -ExecutionPolicy Bypass -File d:\AI_KINGDOM\scripts\stop_max.ps1
 ```
+
+## Dashboards & Endpoints
+
+- **AI Kingdom Royal Command Center:** `http://127.0.0.1:8010/dashboard`
+- **MAX Developer Console:** `http://127.0.0.1:8000/v1/max/ui`
+- **Web Chat UI:** `http://127.0.0.1:5173`
+- **AI Kingdom Backend API:** `http://127.0.0.1:8010/health` (`/world`, `/world/tick`, `/npcs`, `/npcs/seed`, `/npcs/{id}/interact`, `/agents`, `/tasks`, `/stats`, `/memories`, `/conversations`, `/activity`)
+
+## CLI Commands (`d:\AI_KINGDOM\JARVIS\openjarvis`)
+
+```powershell
+uv run max status        # DB health, architecture summary, pending approvals
+uv run max index         # Index AI Kingdom C++ & Python symbols
+uv run max discover      # Discover & queue tasks
+uv run max run           # Execute one autonomous cycle
+uv run max loop          # Continuous Level 4 autonomous mode
+uv run max chat          # Interactive terminal chat with MAX
+```
+
+See [docs/architecture.md](docs/architecture.md) for full architecture and Unreal Blueprint integration details.

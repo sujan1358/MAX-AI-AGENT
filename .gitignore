@@ -1,4 +1,4 @@
-# Secrets
+# Secrets & environment
 .env
 .env.*
 *.env
@@ -8,12 +8,31 @@
 *.secret
 credentials.*
 
-# Python / Node / Rust / Caches
+# Python
 __pycache__/
 *.py[cod]
 .venv/
+*.egg-info/
 .pytest_cache/
 .ruff_cache/
+
+# Node
 node_modules/
-target/
+
+# Unreal Engine generated / heavy caches
+game/*/Binaries/
+game/*/Build/
+game/*/DerivedDataCache/
+game/*/Intermediate/
+game/*/Saved/
+game/*/.vs/
+game/*/*.sln
+game/*/*.slnx
+game/*/UpgradeLog.htm
+
+# Local tools & nested repos
+JARVIS/
+.max_repo_sync/
+mongosh-*/
+saves/
 *.log

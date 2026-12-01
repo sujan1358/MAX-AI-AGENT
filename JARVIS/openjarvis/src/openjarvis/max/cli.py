@@ -162,16 +162,17 @@ def delete_cmd(task_id: int) -> None:
 
 
 @max_cli.command("approvals")
-def approvals_cmd() -> None:
-    """List pending KING approval requests."""
+@click.option("--status", default="pending", help="Filter status (pending|approved|denied|expired|all).")
+def approvals_cmd(status: str) -> None:
+    """List KING approval requests filtered by status."""
     agent = _make_agent()
-    pending = agent.security.list_approvals("pending")
-    if not pending:
-        click.echo("No pending KING approvals.")
+    rows = agent.security.list_approvals(status)
+    if not rows:
+        click.echo(f"No {status} KING approvals.")
         return
-    for ap in pending:
+    for ap in rows:
         click.echo(
-            f"[#{ap['id']}] ({ap['risk_tier']}) {ap['action_type']}: {ap['description']}"
+            f"[#{ap['id']}] [{ap['status']}] ({ap['risk_tier']}) {ap['action_type']}: {ap['description']}"
         )
 
 
@@ -246,6 +247,142 @@ def sync_repo_cmd(remote: str, branch: str, repo: str | None) -> None:
         repo_path=Path(repo) if repo else None,
     )
     click.echo(json.dumps(res, indent=2))
+
+
+@max_cli.command("perf")
+def perf_cmd() -> None:
+    """Collect live CPU/RAM/GPU/VRAM telemetry and tuning hints."""
+    agent = _make_agent()
+    click.echo(json.dumps(agent.performance.collect_metrics(save_to_db=True), indent=2, default=str))
+
+
+@max_cli.command("deps")
+def deps_cmd() -> None:
+    """Scan Python dependencies and Unreal Engine modules."""
+    agent = _make_agent()
+    click.echo(json.dumps(agent.dependencies.generate_report(save_to_db=True), indent=2, default=str))
+
+
+@max_cli.command("vision")
+def vision_cmd() -> None:
+    """Display AI Kingdom goals, architecture consistency, and roadmap."""
+    agent = _make_agent()
+    agent.vision.seed_default_goals()
+    payload = {
+        "consistency": agent.vision.check_consistency(),
+        "roadmap": agent.vision.get_roadmap(),
+    }
+    click.echo(json.dumps(payload, indent=2, default=str))
+
+
+@max_cli.command("review")
+@click.option("--offline", is_flag=True, help="Static checks only without LLM.")
+def review_cmd(offline: bool) -> None:
+    """Run an independent code review on current workspace changes."""
+    agent = _make_agent()
+    click.echo(json.dumps(agent.review.review_changes(use_llm=not offline), indent=2, default=str))
+
+
+@max_cli.command("recover")
+@click.option("--offline", is_flag=True, help="Recover interrupted tasks without LLM diagnosis.")
+def recover_cmd(offline: bool) -> None:
+    """Detect and recover interrupted or retry-eligible tasks."""
+    agent = _make_agent()
+    click.echo(json.dumps(agent.recovery.recover_interrupted(use_llm=not offline), indent=2, default=str))
+
+
+@max_cli.command("self-improve")
+@click.option("--propose", is_flag=True, help="Persist new proposals & request KING review.")
+def self_improve_cmd(propose: bool) -> None:
+    """Analyse past MAX performance and list self-improvement proposals."""
+    agent = _make_agent()
+    if propose:
+        out = agent.self_improvement.generate_proposals(request_king_approval=True)
+    else:
+        out = {
+            "analysis": agent.self_improvement.analyse_performance(),
+            "proposals": agent.self_improvement.list_proposals(),
+        }
+    click.echo(json.dumps(out, indent=2, default=str))
+
+
+@max_cli.command("docs-sync")
+def docs_sync_cmd() -> None:
+    """Verify documentation synchronization against implementation."""
+    agent = _make_agent()
+    click.echo(json.dumps(agent.documentation.check_documentation_sync(), indent=2, default=str))
+
+
+@max_cli.command("voice")
+@click.option("--command", "transcript", default=None, help="Optional text transcript to evaluate.")
+def voice_cmd(transcript: str | None) -> None:
+    """Inspect modular voice readiness or process a text/voice instruction."""
+    agent = _make_agent()
+    if transcript:
+        out = agent.voice.handle_transcript(transcript)
+    else:
+        out = agent.voice.status()
+    click.echo(json.dumps(out, indent=2, default=str))
+
+
+@max_cli.command("ui-action")
+@click.option("--action", default="inspect", help="Action type (inspect, screenshot, click, type).")
+@click.option("--target", default="desktop", help="Target window or UI element.")
+@click.option("--screenshot", is_flag=True, help="Capture a workspace-isolated screenshot.")
+def ui_action_cmd(action: str, target: str, screenshot: bool) -> None:
+    """Inspect visual interaction capabilities, capture screenshots, or queue KING-gated UI actions."""
+    agent = _make_agent()
+    if screenshot:
+        out = agent.visual_ui.capture_screenshot(label=target)
+    elif action == "inspect":
+        out = {
+            "capabilities": agent.visual_ui.capabilities(),
+            "recent_actions": agent.visual_ui.recent_actions(limit=10),
+        }
+    else:
+        out = agent.visual_ui.request_ui_action(action, target)
+    click.echo(json.dumps(out, indent=2, default=str))
+
+
+@max_cli.command("unified")
+@click.option("--offline", is_flag=True, help="Run unified 15-step lifecycle without LLM calls.")
+def unified_cmd(offline: bool) -> None:
+    """Execute one full 15-step unified autonomous engineering lifecycle."""
+    agent = _make_agent()
+    click.echo(json.dumps(agent.run_unified_cycle(use_llm=not offline), indent=2, default=str))
+
+
+@max_cli.command("memory")
+@click.argument("query", default="")
+@click.option("--limit", default=8, type=int, help="Max recalled items per store.")
+def memory_cmd(query: str, limit: int) -> None:
+    """Query MAX long-term project memory (facts, episodes, decisions, fixes)."""
+    agent = _make_agent()
+    click.echo(json.dumps(agent.memory.recall_context(query, limit=limit), indent=2, default=str))
+
+
+@max_cli.command("models")
+def models_cmd() -> None:
+    """Show installed local Ollama models and MAX multi-model role routing."""
+    agent = _make_agent()
+    click.echo(json.dumps(agent.reasoning.model_status(), indent=2, default=str))
+
+
+@max_cli.command("loop-control")
+@click.option(
+    "--action",
+    type=click.Choice(["status", "running", "paused", "stopped"]),
+    default="status",
+    help="Inspect or update continuous development loop control state.",
+)
+def loop_control_cmd(action: str) -> None:
+    """Inspect, pause, resume, or stop MAX's continuous loop controller."""
+    agent = _make_agent()
+    if action == "status":
+        out = agent.recovery.get_loop_state()
+    else:
+        out = agent.recovery.update_loop_state(desired_state=action)
+    click.echo(json.dumps(out, indent=2, default=str))
 
 
 def main() -> None:
