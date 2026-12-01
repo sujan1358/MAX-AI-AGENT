@@ -4,7 +4,7 @@
 
 AI Kingdom consists of three integrated layers inside `d:\AI_KINGDOM`:
 
-1. **Game Client (`game/AIKingdom/`):** Unreal Engine C++ project (`AIKingdom.uproject`, `Source/AIKingdom/`). `KingdomCore` provides the HTTP/JSON bridge (`HTTP`, `Json`, `JsonUtilities`) connecting Unreal Engine to the AI Kingdom FastAPI backend (`http://127.0.0.1:8010`) and MAX API (`http://127.0.0.1:8000`).
+1. **Game Client (`game/AIKingdom/`):** Unreal Engine C++ project (`AIKingdom.uproject`, `Source/AIKingdom/`). `KingdomCore` provides the HTTP/JSON bridge (`HTTP`, `Json`, `JsonUtilities`) and `UKingdomBridgeSubsystem` (`UGameInstanceSubsystem`) exposes Blueprint-callable nodes (`CheckBackendHealth`, `CreateKingdomTask`, `AskMaxAgent`, `FetchMaxStatus`) to connect Unreal Engine to `http://127.0.0.1:8010` and `http://127.0.0.1:8000`.
 2. **Backend API (`backend/AIKingdom/`):** FastAPI service exposing REST endpoints (`/health`, `/agents`, `/tasks`, `/memories`, `/conversations`, `/activity`) backed by PostgreSQL (`localhost:5433`, database `ai_kingdom`).
 3. **Autonomous AI Developer (`MAX` via `JARVIS/openjarvis/src/openjarvis/max/`):** Single Level 4 autonomous developer agent (Labrador Retriever) composed of 10 internal capability engines backed by Ollama (`qwen2.5-coder:3b`) and PostgreSQL (`max.*` schema).
 
@@ -20,6 +20,6 @@ AI Kingdom consists of three integrated layers inside `d:\AI_KINGDOM`:
 # Run AI Kingdom backend tests
 d:\AI_KINGDOM\JARVIS\openjarvis\.venv\Scripts\python.exe -m pytest d:\AI_KINGDOM\backend\tests -v
 
-# Start AI Kingdom backend API
-d:\AI_KINGDOM\JARVIS\openjarvis\.venv\Scripts\uvicorn.exe AIKingdom.app:app --app-dir d:\AI_KINGDOM\backend --host 127.0.0.1 --port 8010
+# Start AI Kingdom backend + MAX API + Web UI in one command
+powershell -ExecutionPolicy Bypass -File d:\AI_KINGDOM\scripts\start_max.ps1 -OpenBrowser
 ```

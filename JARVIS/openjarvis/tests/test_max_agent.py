@@ -263,8 +263,57 @@ def test_max_routes_dashboard_html_registered() -> None:
         r for r in router.routes if isinstance(r, APIRoute) and r.path == "/v1/max/ui"
     ]
     assert len(ui_routes) == 1
-    html_resp = __import__("openjarvis.max.routes", fromlist=["_DASHBOARD_HTML"])._DASHBOARD_HTML
-    assert "MAX — AI Kingdom Developer Console" in html_resp
+    assert (
+        "MAX — AI Kingdom Developer Console"
+        in __import__("openjarvis.max.routes", fromlist=["_DASHBOARD_HTML"])._DASHBOARD_HTML
+    )
+
+
+def test_max_agent_resumes_from_completed_step_checkpoint(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    root = tmp_path / "AI_KINGDOM"
+    (root / "backend").mkdir(parents=True)
+    cfg = load_max_config(root)
+    db = _DummyDB()
+    agent = MaxAgent(
+        engine=_DummyEngine(),  # type: ignore[arg-type]
+        model="qwen2.5-coder:3b",
+        max_config=cfg,
+        db=db,  # type: ignore[arg-type]
+        ensure_db=False,
+    )
+
+    executed_steps: list[int] = []
+    monkeypatch.setattr(agent.coding, "ensure_task_branch", lambda tid: f"max/task-{tid}")
+    monkeypatch.setattr(agent.coding, "current_commit", lambda: "abc1234")
+    monkeypatch.setattr(
+        agent.tasks,
+        "get_task",
+        lambda tid: {"id": tid, "title": "Resume test", "description": ""},
+    )
+    monkeypatch.setattr(
+        agent.tasks,
+        "get_steps",
+        lambda tid: [
+            {"step_index": 0, "title": "Done step", "action_type": "research", "risk_tier": "routine", "status": "done", "payload_json": {}},
+            {"step_index": 1, "title": "Pending step", "action_type": "code", "risk_tier": "routine", "status": "pending", "payload_json": {}},
+        ],
+    )
+    monkeypatch.setattr(agent.tasks, "update_step_status", lambda *a, **kw: None)
+    monkeypatch.setattr(agent.tasks, "update_task_status", lambda *a, **kw: None)
+    monkeypatch.setattr(agent.tasks, "save_checkpoint", lambda *a, **kw: 1)
+    monkeypatch.setattr(agent.memory, "remember_fact", lambda *a, **kw: 1)
+    monkeypatch.setattr(
+        agent,
+        "_execute_step",
+        lambda tid, t, step, **kw: executed_steps.append(int(step["step_index"])) or "ok",
+    )
+
+    result = agent.execute_task(42, use_llm=False)
+    assert result["status"] == "completed"
+    assert executed_steps == [1]
+
 
 
 
