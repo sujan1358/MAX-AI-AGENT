@@ -16,6 +16,10 @@ class CreateTaskPayload(BaseModel):
     assigned_agent_id: int = 1
 
 
+class UpdateTaskStatusPayload(BaseModel):
+    status: str = Field(..., min_length=1, max_length=20)
+
+
 class CreateMemoryPayload(BaseModel):
     content: str = Field(..., min_length=1)
     agent_id: int = 1
@@ -58,6 +62,20 @@ def create_app(db: KingdomDatabase | None = None) -> FastAPI:
             payload.description,
             assigned_agent_id=payload.assigned_agent_id,
         )
+
+    @app.patch("/tasks/{task_id}")
+    def patch_task(task_id: int, payload: UpdateTaskStatusPayload) -> dict[str, Any]:
+        try:
+            updated = repo.update_task_status(task_id, payload.status)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if not updated:
+            raise HTTPException(status_code=404, detail=f"Task #{task_id} not found")
+        return updated
+
+    @app.get("/stats")
+    def get_stats() -> dict[str, int]:
+        return repo.get_stats()
 
     @app.get("/memories")
     def get_memories(agent_id: int = 1, limit: int = 50) -> dict[str, Any]:

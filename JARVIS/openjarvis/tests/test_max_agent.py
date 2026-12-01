@@ -255,3 +255,16 @@ def test_coding_engine_push_blocks_tracked_env(tmp_path: Path, monkeypatch: Any)
         coding.push_to_remote(remote="origin", branch="main")
 
 
+def test_max_routes_dashboard_html_registered() -> None:
+    from fastapi.routing import APIRoute
+    from openjarvis.max.routes import router
+
+    ui_routes = [
+        r for r in router.routes if isinstance(r, APIRoute) and r.path == "/v1/max/ui"
+    ]
+    assert len(ui_routes) == 1
+    html_resp = __import__("openjarvis.max.routes", fromlist=["_DASHBOARD_HTML"])._DASHBOARD_HTML
+    assert "MAX — AI Kingdom Developer Console" in html_resp
+
+
+

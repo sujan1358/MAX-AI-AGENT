@@ -18,6 +18,7 @@ from AIKingdom.app import (  # noqa: E402
     CreateConversationPayload,
     CreateMemoryPayload,
     CreateTaskPayload,
+    UpdateTaskStatusPayload,
     create_app,
 )
 from AIKingdom.config import load_settings  # noqa: E402
@@ -60,6 +61,23 @@ class _FakeDB:
         }
         self.tasks.append(row)
         return row
+
+    def update_task_status(self, task_id: int, status: str) -> dict[str, Any] | None:
+        if status not in {"Pending", "In Progress", "Waiting Approval", "Done", "Failed"}:
+            raise ValueError(f"Invalid task status: {status}")
+        for row in self.tasks:
+            if row["id"] == task_id:
+                row["status"] = status
+                return row
+        return None
+
+    def get_stats(self) -> dict[str, int]:
+        return {
+            "agents": 1,
+            "tasks": len(self.tasks),
+            "memories": len(self.memories),
+            "conversations": len(self.conversations),
+        }
 
     def list_memories(self, agent_id: int = 1, limit: int = 50) -> list[dict[str, Any]]:
         return [m for m in self.memories if m["agent_id"] == agent_id][:limit]
@@ -127,6 +145,12 @@ def test_backend_endpoints() -> None:
     )
     assert created["id"] == 1
     assert _find_route(app, "GET", "/tasks").endpoint()["count"] == 1
+
+    patched = _find_route(app, "PATCH", "/tasks/{task_id}").endpoint(
+        1, UpdateTaskStatusPayload(status="Done")
+    )
+    assert patched["status"] == "Done"
+    assert _find_route(app, "GET", "/stats").endpoint()["tasks"] == 1
 
     post_mem = _find_route(app, "POST", "/memories")
     assert post_mem.status_code == 201

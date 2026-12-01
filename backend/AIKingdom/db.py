@@ -73,6 +73,42 @@ class KingdomDatabase:
                 )
                 return dict(cur.fetchone())
 
+    def update_task_status(self, task_id: int, status: str) -> dict[str, Any] | None:
+        allowed = {"Pending", "In Progress", "Waiting Approval", "Done", "Failed"}
+        if status not in allowed:
+            raise ValueError(f"Invalid task status: {status}")
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE public.tasks
+                    SET status = %s
+                    WHERE id = %s
+                    RETURNING id, title, description, assigned_agent_id, status, created_at;
+                    """,
+                    (status, task_id),
+                )
+                row = cur.fetchone()
+                return dict(row) if row else None
+
+    def get_stats(self) -> dict[str, int]:
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT COUNT(*) AS c FROM public.agents;")
+                agents_count = int(cur.fetchone()["c"])
+                cur.execute("SELECT COUNT(*) AS c FROM public.tasks;")
+                tasks_count = int(cur.fetchone()["c"])
+                cur.execute("SELECT COUNT(*) AS c FROM public.memories;")
+                memories_count = int(cur.fetchone()["c"])
+                cur.execute("SELECT COUNT(*) AS c FROM public.conversations;")
+                convs_count = int(cur.fetchone()["c"])
+                return {
+                    "agents": agents_count,
+                    "tasks": tasks_count,
+                    "memories": memories_count,
+                    "conversations": convs_count,
+                }
+
     def list_memories(self, agent_id: int = 1, limit: int = 50) -> list[dict[str, Any]]:
         with self.connection() as conn:
             with conn.cursor() as cur:

@@ -5,11 +5,93 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from openjarvis.max.agent import MaxAgent
 
 router = APIRouter(prefix="/v1/max", tags=["max"])
+
+_DASHBOARD_HTML = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><title>MAX — AI Kingdom Autonomous Developer</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 24px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; max-width: 1200px; margin: 0 auto; }
+  .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px; }
+  h1, h2 { margin: 0 0 12px; color: #f8fafc; }
+  button { background: #2563eb; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; cursor: pointer; margin: 4px 4px 4px 0; }
+  button.warn { background: #dc2626; } button.ok { background: #16a34a; }
+  input, textarea { width: 100%; box-sizing: border-box; background: #0f172a; color: #f8fafc; border: 1px solid #475569; border-radius: 8px; padding: 8px; margin: 6px 0; }
+  pre { background: #020617; padding: 10px; border-radius: 8px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; }
+  .item { border-bottom: 1px solid #334155; padding: 8px 0; font-size: 14px; }
+</style>
+</head>
+<body>
+<div style="max-width:1200px;margin:0 auto 16px;display:flex;justify-content:space-between;align-items:center;">
+  <h1>MAX — AI Kingdom Developer Console</h1>
+  <div>
+    <button onclick="refreshAll()">Refresh</button>
+    <button onclick="postJson('/v1/max/index', {})">Index Codebase</button>
+    <button class="ok" onclick="postJson('/v1/max/run', {discover_if_empty:true,use_llm:true})">Run Autonomous Cycle</button>
+  </div>
+</div>
+<div class="grid">
+  <div class="card"><h2>Status & Architecture</h2><pre id="statusBox">Loading...</pre></div>
+  <div class="card"><h2>Ask MAX (KING Direct)</h2>
+    <textarea id="askInput" rows="3" placeholder="Ask MAX or give an instruction..."></textarea>
+    <button onclick="askMax()">Send to MAX</button>
+    <pre id="askOut"></pre>
+  </div>
+  <div class="card"><h2>Pending KING Approvals</h2><div id="approvalsBox">None</div></div>
+  <div class="card"><h2>Task Queue</h2>
+    <input id="taskTitle" placeholder="New task title" />
+    <input id="taskDesc" placeholder="Description (optional)" />
+    <button onclick="enqueueTask()">Enqueue Task</button>
+    <div id="tasksBox">Loading...</div>
+  </div>
+</div>
+<script>
+async function api(url, opts) { const r = await fetch(url, opts); return r.json(); }
+async function postJson(url, body) {
+  const res = await api(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  await refreshAll();
+  return res;
+}
+async function askMax() {
+  const prompt = document.getElementById('askInput').value.trim();
+  if (!prompt) return;
+  document.getElementById('askOut').textContent = 'Thinking...';
+  const res = await api('/v1/max/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({prompt})});
+  document.getElementById('askOut').textContent = res.response || JSON.stringify(res);
+}
+async function enqueueTask() {
+  const title = document.getElementById('taskTitle').value.trim();
+  const description = document.getElementById('taskDesc').value.trim();
+  if (!title) return;
+  await postJson('/v1/max/tasks', {title, description, priority: 60});
+  document.getElementById('taskTitle').value = '';
+  document.getElementById('taskDesc').value = '';
+}
+async function refreshAll() {
+  const rep = await api('/v1/max/report');
+  document.getElementById('statusBox').textContent = rep.text || JSON.stringify(rep, null, 2);
+  const ap = await api('/v1/max/approvals');
+  document.getElementById('approvalsBox').innerHTML = ap.count ? ap.approvals.map(a =>
+    `<div class="item"><b>#${a.id}</b> [${a.risk_tier}] ${a.action_type}: ${a.description}<br>
+     <button class="ok" onclick="postJson('/v1/max/approvals/${a.id}/approve', {})">Approve</button>
+     <button class="warn" onclick="postJson('/v1/max/approvals/${a.id}/deny', {})">Deny</button></div>`
+  ).join('') : 'No pending KING approvals.';
+  const tk = await api('/v1/max/tasks');
+  document.getElementById('tasksBox').innerHTML = tk.tasks.map(t =>
+    `<div class="item"><b>#${t.id}</b> [${t.status}] (prio=${t.priority}) ${t.title}</div>`
+  ).join('');
+}
+refreshAll();
+</script>
+</body>
+</html>"""
 
 _max_agent: Optional[MaxAgent] = None
 
@@ -41,6 +123,11 @@ class RunLoopRequest(BaseModel):
     max_cycles: int = 3
     discover_if_empty: bool = True
     use_llm: bool = True
+
+
+@router.get("/ui", response_class=HTMLResponse)
+async def max_ui() -> HTMLResponse:
+    return HTMLResponse(_DASHBOARD_HTML)
 
 
 @router.get("/status")
